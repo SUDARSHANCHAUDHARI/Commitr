@@ -34,7 +34,10 @@ python3 commitr.py --scope api        # force the scope (use --scope "" for none
 python3 commitr.py --repo ~/code/app  # read another repository
 git diff --cached > change.diff
 python3 commitr.py --diff-file change.diff
+python3 commitr.py --version
 ```
+
+Exit codes: `0` on success, `1` for an error (not a repository, nothing staged, git missing) or when you answer anything but `y` or `yes` at the `--commit` prompt, `2` for a bad option, `130` when you press Ctrl-C. With `--commit`, a failed `git commit` (for example a pre-commit hook) returns git's exit code. Commitr commits whatever is staged, so check `git status` first. It works on a repository with no commits yet and on a detached HEAD.
 
 Example output:
 
@@ -61,7 +64,7 @@ How it decides the type:
 
 When source files are mixed with docs or tests, the source change decides the type.
 
-Run the tests:
+Run the tests (the integration tests build throwaway git repositories in a temp folder with an isolated git config):
 
 ```bash
 python3 -m unittest discover -s tests
