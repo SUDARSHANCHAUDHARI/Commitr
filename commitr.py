@@ -7,11 +7,14 @@ Deterministic heuristics only. No network, no AI API. Standard library only.
 import argparse
 import os
 import re
+import shutil
 import unicodedata
 import subprocess
 import sys
 import tempfile
 from collections import Counter
+
+__version__ = "1.0.0"
 
 TYPES = ("feat", "fix", "docs", "test", "chore", "refactor", "style", "ci", "build")
 SUBJECT_LIMIT = 72
@@ -377,15 +380,31 @@ def compose(files, ctype=None, scope=None):
     return clean(message, keep="\n") + "\n"
 
 
+def run_git(args):
+    """Run git, turning a missing executable into a clear error."""
+    try:
+        return subprocess.run(["git"] + args, capture_output=True, text=True, errors="replace")
+    except FileNotFoundError:
+        raise RuntimeError("git was not found on PATH")
+
+
 def git_staged_diff(repo):
-    cmd = ["git", "-C", repo, "diff", "--cached", "-M", "--no-color", "--no-ext-diff"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    check = run_git(["-C", repo, "rev-parse", "--is-inside-work-tree"])
+    if check.returncode != 0 or check.stdout.strip() != "true":
+        detail = check.stderr.strip().replace("fatal: ", "")
+        if check.returncode == 0 or "not a git repository" in detail:
+            raise RuntimeError("%s is not a git repository" % repo)
+        raise RuntimeError(detail or "%s is not inside a work tree" % repo)
+    proc = run_git(["-C", repo, "diff", "--cached", "-M", "--no-color", "--no-ext-diff"])
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "git diff --cached failed")
     return proc.stdout
 
 
 def run_commit(repo, message):
+    if shutil.which("git") is None:
+        print("commitr: git was not found on PATH", file=sys.stderr)
+        return 1
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tmp:
         tmp.write(message)
         path = tmp.name
@@ -406,6 +425,7 @@ def parse_args(argv):
     p.add_argument("--type", dest="ctype", choices=TYPES, help="override the inferred type")
     p.add_argument("--scope", help="override the inferred scope (use '' for no scope)")
     p.add_argument("--repo", default=".", help="repository to read (default: current directory)")
+    p.add_argument("--version", action="version", version="commitr " + __version__)
     p.add_argument("--diff-file", help="read a unified diff from this file ('-' for stdin) instead of git")
     return p.parse_args(argv)
 
@@ -449,4 +469,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\ncommitr: interrupted, nothing committed.", file=sys.stderr)
+        sys.exit(130)
